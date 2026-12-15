@@ -215,3 +215,6 @@ frontend/next-env.d.ts
 test/node_modules/
 test/test-results/
 test/playwright-report/
+
+# Frontend source folder (the Python template ignores every lib/ directory)
+!frontend/lib/

@@ -60,3 +60,18 @@ finally/
 ## License
 
 See [LICENSE](LICENSE).
+
+## Development
+
+```bash
+# Backend (FastAPI, uv)
+cd backend && uv sync --extra dev && uv run --extra dev pytest
+
+# Frontend (Next.js static export)
+cd frontend && npm install && npm test && npm run build
+
+# End-to-end (Playwright, mock LLM). Needs the app on :8000 with LLM_MOCK=true and a fresh DB
+cd test && npm install && npx playwright install chromium && npx playwright test
+```
+
+Start/stop scripts: `scripts/start_mac.sh` / `scripts/start_windows.ps1` (add `--build` / `-Build` to rebuild the image).

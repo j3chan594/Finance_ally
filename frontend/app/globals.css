@@ -1,0 +1,43 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #0d1117;
+}
+
+/* Price flash: the class is applied for 500ms, then removed so the background fades out. */
+.flash-up,
+.flash-down {
+  transition: background-color 500ms ease-out;
+}
+
+.flash-up {
+  background-color: rgba(38, 162, 105, 0.35);
+}
+
+.flash-down {
+  background-color: rgba(229, 72, 77, 0.35);
+}
+
+/* Keep the recharts tooltip readable on the dark theme. */
+.recharts-default-tooltip {
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #30363d;
+  border-radius: 4px;
+}

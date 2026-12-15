@@ -28,7 +28,7 @@ def test_health(client):
 def test_fresh_state_has_default_watchlist_and_cash(client):
     watch = client.get("/api/watchlist").json()["watchlist"]
     assert [w["ticker"] for w in watch] == [
-        "AAPL", "GOOGL", "MSFT", "AMZN", "TSLA", "NVDA", "META", "JPM", "V", "NFLX",
+        "AAPL", "GOOGL", "MSFT", "AMZN", "TSLA", "NVDA", "META", "JPM", "V", "NFLX", "QUBT", "NBTX",
     ]
     portfolio = client.get("/api/portfolio").json()
     assert portfolio["cash_balance"] == 10000.0

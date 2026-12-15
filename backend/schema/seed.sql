@@ -14,3 +14,5 @@ INSERT OR IGNORE INTO watchlist (user_id, ticker, added_at) VALUES ('default', '
 INSERT OR IGNORE INTO watchlist (user_id, ticker, added_at) VALUES ('default', 'JPM', '{now}');
 INSERT OR IGNORE INTO watchlist (user_id, ticker, added_at) VALUES ('default', 'V', '{now}');
 INSERT OR IGNORE INTO watchlist (user_id, ticker, added_at) VALUES ('default', 'NFLX', '{now}');
+INSERT OR IGNORE INTO watchlist (user_id, ticker, added_at) VALUES ('default', 'QUBT', '{now}');
+INSERT OR IGNORE INTO watchlist (user_id, ticker, added_at) VALUES ('default', 'NBTX', '{now}');

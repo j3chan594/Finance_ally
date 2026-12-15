@@ -12,7 +12,7 @@ This is the capstone project for an agentic AI coding course. It is built entire
 
 ### First Launch
 
-The user runs a single Docker command (or a provided start script), which opens `http://localhost:8000` in a browser. No login, no signup. They immediately see the default watchlist of 10 tickers with live prices, $10,000 in virtual cash, a dark data-rich terminal layout, and the AI chat panel. Details are in the sections below.
+The user runs a single Docker command (or a provided start script), which opens `http://localhost:8000` in a browser. No login, no signup. They immediately see the default watchlist of 12 tickers with live prices, $10,000 in virtual cash, a dark data-rich terminal layout, and the AI chat panel. Details are in the sections below.
 
 ### What the User Can Do
 
@@ -139,7 +139,7 @@ Both the simulator and the Massive client implement the same abstract interface.
 - Updates at ~500ms intervals
 - Correlated moves across tickers (e.g., tech stocks move together)
 - Occasional random "events" — sudden 2-5% moves on a ticker for drama
-- Seed values for the 10 default tickers (defined once in the simulator module, used by tests):
+- Seed values for the 10 default tickers in the table below (defined once in the simulator module, used by tests). QUBT and NBTX have no entry and use the fallback below:
 
 | Ticker | Seed price | Drift (annual) | Volatility (annual) |
 |---|---|---|---|
@@ -247,7 +247,7 @@ Realized P&L is not shown in v1. The trade log holds what is needed to add it la
 ### Default Seed Data
 
 - One user profile: `id="default"`, `cash_balance=10000.0`
-- Ten watchlist entries: AAPL, GOOGL, MSFT, AMZN, TSLA, NVDA, META, JPM, V, NFLX
+- Twelve watchlist entries: AAPL, GOOGL, MSFT, AMZN, TSLA, NVDA, META, JPM, V, NFLX, QUBT, NBTX
 
 ---
 

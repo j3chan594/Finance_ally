@@ -29,7 +29,13 @@ export function PnlChart({ snapshots }: PnlChartProps) {
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid stroke="#30363d" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="time" hide />
+            <XAxis
+              dataKey="time"
+              tick={{ fill: '#8b949e', fontSize: 11 }}
+              stroke="#30363d"
+              minTickGap={48}
+              interval="preserveStartEnd"
+            />
             <YAxis
               domain={['auto', 'auto']}
               tick={{ fill: '#8b949e', fontSize: 11 }}

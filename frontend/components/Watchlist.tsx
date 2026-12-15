@@ -5,11 +5,12 @@ import { Line, LineChart, ResponsiveContainer, YAxis } from 'recharts';
 import { formatPercent } from '@/lib/format';
 import { usePriceFlash, type Flash } from '@/hooks/usePriceFlash';
 import type { PriceUpdate, WatchlistItem } from '@/lib/types';
+import type { HistoryPoint } from '@/hooks/usePriceStream';
 
 interface WatchlistProps {
   items: WatchlistItem[];
   latest: Record<string, PriceUpdate>;
-  history: Record<string, number[]>;
+  history: Record<string, HistoryPoint[]>;
   selected: string | null;
   onSelect: (ticker: string) => void;
   onAdd: (ticker: string) => Promise<void>;
@@ -89,7 +90,7 @@ export function Watchlist({
 interface RowProps {
   item: WatchlistItem;
   live: PriceUpdate | undefined;
-  series: number[];
+  series: HistoryPoint[];
   active: boolean;
   onSelect: () => void;
   onRemove: () => void;
@@ -152,10 +153,10 @@ export function flashClass(flash: Flash): string {
   return '';
 }
 
-function Sparkline({ series }: { series: number[] }) {
+function Sparkline({ series }: { series: HistoryPoint[] }) {
   if (series.length < 2) return null;
-  const data = series.map((value, index) => ({ index, value }));
-  const up = series[series.length - 1] >= series[0];
+  const data = series.map((point, index) => ({ index, value: point.price }));
+  const up = series[series.length - 1].price >= series[0].price;
   return (
     <ResponsiveContainer width="100%" height="100%">
       <LineChart data={data}>

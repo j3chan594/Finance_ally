@@ -117,11 +117,14 @@ class GBMSimulator:
 
         return result
 
-    def add_ticker(self, ticker: str) -> None:
-        """Add a ticker to the simulation. Rebuilds the correlation matrix."""
+    def add_ticker(self, ticker: str, price: float | None = None) -> None:
+        """Add a ticker to the simulation. Rebuilds the correlation matrix.
+
+        `price` sets the starting price; by default the seed price is used.
+        """
         if ticker in self._prices:
             return
-        self._add_ticker_internal(ticker)
+        self._add_ticker_internal(ticker, price)
         self._rebuild_cholesky()
 
     def remove_ticker(self, ticker: str) -> None:
@@ -143,12 +146,15 @@ class GBMSimulator:
 
     # --- Internals ---
 
-    def _add_ticker_internal(self, ticker: str) -> None:
+    def _add_ticker_internal(self, ticker: str, price: float | None = None) -> None:
         """Add a ticker without rebuilding Cholesky (for batch initialization)."""
         if ticker in self._prices:
             return
         self._tickers.append(ticker)
-        self._prices[ticker] = SEED_PRICES.get(ticker, random.uniform(50.0, 300.0))
+        if price is not None:
+            self._prices[ticker] = price
+        else:
+            self._prices[ticker] = SEED_PRICES.get(ticker, random.uniform(50.0, 300.0))
         self._params[ticker] = TICKER_PARAMS.get(ticker, dict(DEFAULT_PARAMS))
 
     def _rebuild_cholesky(self) -> None:

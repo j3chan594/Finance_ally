@@ -5,29 +5,36 @@ import type { ConnectionStatus, PriceUpdate } from '@/lib/types';
 
 export const HISTORY_LIMIT = 300;
 
+/** One sampled price, stamped with the browser clock when it arrived. */
+export interface HistoryPoint {
+  time: number; // epoch milliseconds
+  price: number;
+}
+
 export interface PriceStreamState {
   /** Latest update per ticker. */
   latest: Record<string, PriceUpdate>;
   /** Price history per ticker since page load, capped at HISTORY_LIMIT points. */
-  history: Record<string, number[]>;
+  history: Record<string, HistoryPoint[]>;
   status: ConnectionStatus;
 }
 
 export function appendHistory(
-  history: Record<string, number[]>,
+  history: Record<string, HistoryPoint[]>,
   ticker: string,
   price: number,
-): Record<string, number[]> {
+  time: number = Date.now(),
+): Record<string, HistoryPoint[]> {
   const series = history[ticker] ?? [];
   const next = series.length >= HISTORY_LIMIT ? series.slice(1) : series.slice();
-  next.push(price);
+  next.push({ time, price });
   return { ...history, [ticker]: next };
 }
 
 /** Subscribe to GET /api/stream/prices with EventSource. Reconnects automatically. */
 export function usePriceStream(url = '/api/stream/prices'): PriceStreamState {
   const [latest, setLatest] = useState<Record<string, PriceUpdate>>({});
-  const [history, setHistory] = useState<Record<string, number[]>>({});
+  const [history, setHistory] = useState<Record<string, HistoryPoint[]>>({});
   const [status, setStatus] = useState<ConnectionStatus>('reconnecting');
   const pending = useRef<Record<string, PriceUpdate>>({});
   const flushScheduled = useRef(false);
@@ -45,10 +52,11 @@ export function usePriceStream(url = '/api/stream/prices'): PriceStreamState {
       pending.current = {};
       const tickers = Object.keys(batch);
       if (tickers.length === 0) return;
+      const now = Date.now();
       setLatest((prev) => ({ ...prev, ...batch }));
       setHistory((prev) => {
         let next = prev;
-        for (const t of tickers) next = appendHistory(next, t, batch[t].price);
+        for (const t of tickers) next = appendHistory(next, t, batch[t].price, now);
         return next;
       });
     };

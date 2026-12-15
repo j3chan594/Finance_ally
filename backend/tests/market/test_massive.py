@@ -1,125 +1,129 @@
-"""Tests for MassiveDataSource (mocked previous-close client)."""
+"""Tests for MassiveDataSource: previous-close seeding with simulated ticks (mocked client)."""
 
 import asyncio
+import time
 from unittest.mock import MagicMock
 
 import pytest
 
 from app.market.cache import PriceCache
-from app.market.massive_client import MassiveDataSource
+from app.market.massive_client import CallLimiter, MassiveDataSource
+from app.market.simulator import GBMSimulator
 
 
-def _bar(close: float, timestamp_ms: int = 1707580800000) -> MagicMock:
+def _bar(close: float) -> MagicMock:
     bar = MagicMock()
     bar.close = close
-    bar.timestamp = timestamp_ms
+    bar.timestamp = 1707580800000
     return bar
 
 
+def _client(closes: dict[str, float]) -> MagicMock:
+    client = MagicMock()
+    client.get_previous_close_agg.side_effect = lambda t: [_bar(closes[t])] if t in closes else []
+    return client
+
+
 def _source(cache: PriceCache, client: MagicMock) -> MassiveDataSource:
-    source = MassiveDataSource(api_key="test-key", price_cache=cache, min_call_interval=0)
+    source = MassiveDataSource(
+        api_key="test-key", price_cache=cache, min_call_interval=0, tick_interval=0.01
+    )
     source._client = client
+    source._sim = GBMSimulator(tickers=[])
     return source
+
+
+async def _wait_for(predicate, timeout: float = 2.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return True
+        await asyncio.sleep(0.01)
+    return False
 
 
 @pytest.mark.asyncio
 class TestMassiveDataSource:
-    async def test_fetch_seeds_cache_with_previous_close(self):
+    async def test_add_ticker_starts_at_previous_close(self):
         cache = PriceCache()
-        client = MagicMock()
-        client.get_previous_close_agg.return_value = [_bar(190.50)]
-        source = _source(cache, client)
+        source = _source(cache, _client({"AAPL": 190.50}))
 
-        close = await source._fetch_close("AAPL", raise_on_error=False)
+        await source.add_ticker("aapl")
 
-        assert close == 190.50
+        assert "AAPL" in source.get_tickers()
         assert cache.get_price("AAPL") == 190.50
-
-    async def test_timestamp_converted_to_seconds(self):
-        cache = PriceCache()
-        client = MagicMock()
-        client.get_previous_close_agg.return_value = [_bar(190.50, 1707580800000)]
-        source = _source(cache, client)
-
-        await source._fetch_close("AAPL", raise_on_error=False)
-
-        assert cache.get("AAPL").timestamp == 1707580800.0
-
-    async def test_empty_result_leaves_cache_empty(self):
-        cache = PriceCache()
-        client = MagicMock()
-        client.get_previous_close_agg.return_value = []
-        source = _source(cache, client)
-
-        assert await source._fetch_close("ZZZZ", raise_on_error=False) is None
-        assert cache.get_price("ZZZZ") is None
-
-    async def test_api_error_does_not_crash_poller(self):
-        cache = PriceCache()
-        client = MagicMock()
-        client.get_previous_close_agg.side_effect = Exception("network error")
-        source = _source(cache, client)
-        source._tickers = ["AAPL"]
-        source._pending = {"AAPL"}
-
-        await source._poll_one("AAPL")  # Should not raise
-
-        assert cache.get_price("AAPL") is None
-        assert "AAPL" in source._pending  # Still pending; retried next pass
-
-    async def test_poll_loop_fetches_pending_tickers(self, monkeypatch):
-        cache = PriceCache()
-        client = MagicMock()
-        client.get_previous_close_agg.side_effect = lambda t: [_bar(100.0 if t == "AAPL" else 200.0)]
-        monkeypatch.setattr("app.market.massive_client.RESTClient", lambda api_key: client)
-        source = MassiveDataSource(api_key="test-key", price_cache=cache, min_call_interval=0)
-        await source.start(["AAPL", "MSFT"])
-        try:
-            for _ in range(50):
-                if not source._pending:
-                    break
-                await asyncio.sleep(0.01)
-        finally:
-            await source.stop()
-
-        assert cache.get_price("AAPL") == 100.0
-        assert cache.get_price("MSFT") == 200.0
 
     async def test_add_ticker_rejects_unknown_symbol(self):
         cache = PriceCache()
-        client = MagicMock()
-        client.get_previous_close_agg.return_value = []
-        source = _source(cache, client)
+        source = _source(cache, _client({}))
 
         with pytest.raises(ValueError):
             await source.add_ticker("ZZZZ")
         assert "ZZZZ" not in source.get_tickers()
+        assert cache.get_price("ZZZZ") is None
 
-    async def test_add_ticker_accepts_known_symbol(self):
+    async def test_simulated_ticks_stay_near_the_close(self):
         cache = PriceCache()
-        client = MagicMock()
-        client.get_previous_close_agg.return_value = [_bar(150.0)]
-        source = _source(cache, client)
+        source = _source(cache, _client({"AAPL": 100.0}))
+        await source.add_ticker("AAPL")
+        source._sim._event_prob = 0.0  # no random 2-5% shocks, so the test is deterministic
 
-        await source.add_ticker("  aapl ")
+        for _ in range(2000):
+            source._sim.step()
 
-        assert "AAPL" in source.get_tickers()
-        assert cache.get_price("AAPL") == 150.0
+        # 2000 half-second ticks is about 17 minutes of diffusion: well under 1%.
+        assert abs(source._sim.get_price("AAPL") - 100.0) / 100.0 < 0.02
 
-    async def test_remove_ticker_clears_cache(self):
+    async def test_tick_loop_writes_simulated_prices_to_cache(self):
         cache = PriceCache()
-        source = _source(cache, MagicMock())
-        source._tickers = ["AAPL", "GOOGL"]
-        cache.update("AAPL", 190.00)
+        source = _source(cache, _client({"AAPL": 100.0}))
+        await source.add_ticker("AAPL")
+        source._tasks = [asyncio.create_task(source._tick_loop())]
+        try:
+            version_before = cache.version
+            assert await _wait_for(lambda: cache.version > version_before)
+        finally:
+            await source.stop()
+
+    async def test_start_seeds_queue_and_skips_unknown(self, monkeypatch):
+        cache = PriceCache()
+        client = _client({"AAPL": 150.0})
+        monkeypatch.setattr("app.market.massive_client.RESTClient", lambda api_key: client)
+        source = MassiveDataSource(
+            api_key="test-key", price_cache=cache, min_call_interval=0, tick_interval=0.01
+        )
+        await source.start(["AAPL", "ZZZZ"])
+        try:
+            assert await _wait_for(lambda: cache.get_price("AAPL") is not None)
+            assert cache.get_price("ZZZZ") is None
+            assert "ZZZZ" in source.get_tickers()  # still tracked, retried later
+        finally:
+            await source.stop()
+
+    async def test_remove_ticker_clears_simulator_and_cache(self):
+        cache = PriceCache()
+        source = _source(cache, _client({"AAPL": 190.0}))
+        await source.add_ticker("AAPL")
 
         await source.remove_ticker("AAPL")
 
-        assert source.get_tickers() == ["GOOGL"]
+        assert source.get_tickers() == []
         assert cache.get("AAPL") is None
+        assert "AAPL" not in source._sim.get_tickers()
 
     async def test_get_tickers_returns_copy(self):
-        source = _source(PriceCache(), MagicMock())
-        source._tickers = ["AAPL"]
+        source = _source(PriceCache(), _client({"AAPL": 190.0}))
+        await source.add_ticker("AAPL")
         tickers = source.get_tickers()
         tickers.append("MSFT")
         assert source.get_tickers() == ["AAPL"]
+
+
+@pytest.mark.asyncio
+async def test_call_limiter_spaces_calls():
+    limiter = CallLimiter(min_interval=0.1)
+    start = time.monotonic()
+    await limiter.wait()
+    await limiter.wait()
+    await limiter.wait()
+    assert time.monotonic() - start >= 0.2

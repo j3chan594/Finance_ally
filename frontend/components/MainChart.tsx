@@ -1,18 +1,19 @@
 'use client';
 
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { formatMoney, formatPercent } from '@/lib/format';
+import { formatClock, formatMoney, formatPercent } from '@/lib/format';
 import type { PriceUpdate } from '@/lib/types';
+import type { HistoryPoint } from '@/hooks/usePriceStream';
 
 interface MainChartProps {
   ticker: string | null;
-  series: number[];
+  series: HistoryPoint[];
   update: PriceUpdate | undefined;
 }
 
 export function MainChart({ ticker, series, update }: MainChartProps) {
-  const data = series.map((value, index) => ({ index, value }));
-  const up = series.length < 2 || series[series.length - 1] >= series[0];
+  const data = series.map((point, index) => ({ index, value: point.price, time: point.time }));
+  const up = series.length < 2 || series[series.length - 1].price >= series[0].price;
   const color = up ? '#26a269' : '#e5484d';
 
   return (
@@ -47,7 +48,14 @@ export function MainChart({ ticker, series, update }: MainChartProps) {
                 </linearGradient>
               </defs>
               <CartesianGrid stroke="#30363d" strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="index" hide />
+              <XAxis
+                dataKey="index"
+                tickFormatter={(i: number) => (data[i] ? formatClock(data[i].time) : '')}
+                tick={{ fill: '#8b949e', fontSize: 11 }}
+                stroke="#30363d"
+                minTickGap={48}
+                interval="preserveStartEnd"
+              />
               <YAxis
                 domain={['auto', 'auto']}
                 tick={{ fill: '#8b949e', fontSize: 11 }}
@@ -57,7 +65,7 @@ export function MainChart({ ticker, series, update }: MainChartProps) {
               />
               <Tooltip
                 contentStyle={{ background: '#1c2330', border: '1px solid #30363d', fontSize: 12 }}
-                labelFormatter={() => ''}
+                labelFormatter={(i: number) => (data[i] ? formatClock(data[i].time) : '')}
                 formatter={(v: number) => [formatMoney(v), 'Price']}
               />
               <Area

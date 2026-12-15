@@ -52,3 +52,12 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 );
 
 CREATE INDEX IF NOT EXISTS idx_chat_user_time ON chat_messages (user_id, created_at);
+
+-- One price per ticker per minute (the last price seen in that minute). Kept for 24 hours.
+CREATE TABLE IF NOT EXISTS price_samples (
+    user_id TEXT NOT NULL DEFAULT 'default',
+    ticker  TEXT NOT NULL,
+    minute  TEXT NOT NULL,
+    price   REAL NOT NULL,
+    PRIMARY KEY (user_id, ticker, minute)
+);

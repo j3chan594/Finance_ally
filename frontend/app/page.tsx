@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { livePositions, totalValue, type PriceMap } from '@/lib/portfolio';
 import type { ChatMessage, Portfolio, Snapshot, WatchlistItem } from '@/lib/types';
-import { usePriceStream } from '@/hooks/usePriceStream';
+import { usePriceStream, type HistoryPoint } from '@/hooks/usePriceStream';
 import { Header } from '@/components/Header';
 import { Watchlist } from '@/components/Watchlist';
-import { MainChart } from '@/components/MainChart';
+import { MainChart, type ChartRange } from '@/components/MainChart';
 import { Heatmap } from '@/components/Heatmap';
 import { PnlChart } from '@/components/PnlChart';
 import { PositionsTable } from '@/components/PositionsTable';
@@ -29,6 +29,8 @@ export default function Home() {
   const [snapshots, setSnapshots] = useState<Snapshot[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [range, setRange] = useState<ChartRange>('live');
+  const [daySeries, setDaySeries] = useState<HistoryPoint[]>([]);
   const [watchError, setWatchError] = useState<string | null>(null);
   const [chatLoading, setChatLoading] = useState(false);
   const [chatError, setChatError] = useState<string | null>(null);
@@ -72,6 +74,29 @@ export default function Home() {
       .then(({ messages: rows }) => setMessages(rows))
       .catch(() => setMessages([]));
   }, [refreshPortfolio, refreshWatchlist, refreshHistory]);
+
+  // 24-hour view: load stored minute samples for the selected ticker and refresh them.
+  useEffect(() => {
+    if (range !== 'day' || !selected) return;
+    let cancelled = false;
+    setDaySeries([]);
+    const load = () =>
+      api
+        .getPriceHistory(selected)
+        .then(({ samples }) => {
+          if (cancelled) return;
+          setDaySeries(samples.map((s) => ({ time: Date.parse(s.time), price: s.price })));
+        })
+        .catch((err) => {
+          if (!cancelled) setPageError(errorText(err));
+        });
+    void load();
+    const timer = setInterval(() => void load(), HISTORY_REFRESH_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [range, selected]);
 
   // Snapshots accrue on the server every 30s; keep the P&L chart current.
   useEffect(() => {
@@ -197,6 +222,9 @@ export default function Home() {
             <MainChart
               ticker={selected}
               series={selected ? stream.history[selected] ?? [] : []}
+              daySeries={daySeries}
+              range={range}
+              onRangeChange={setRange}
               update={selected ? stream.latest[selected] : undefined}
             />
           </div>

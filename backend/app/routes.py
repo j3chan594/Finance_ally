@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from . import chat as chat_service
 from . import portfolio as portfolio_service
+from . import price_history
 from . import watchlist as watchlist_service
 from .errors import AppError
 from .market.stream import price_stream_response
@@ -98,6 +99,16 @@ async def post_chat(body: ChatRequest, request: Request) -> dict[str, Any]:
         st.tracked,
         body.message,
     )
+
+
+@router.get("/prices/history")
+def get_price_history(ticker: str, request: Request) -> dict[str, Any]:
+    """Minute samples for one ticker over the last 24 hours."""
+    symbol = portfolio_service.normalize_ticker(ticker)
+    return {
+        "ticker": symbol,
+        "samples": price_history.get_price_history(_state(request).db_path, symbol),
+    }
 
 
 @router.get("/chat/history")

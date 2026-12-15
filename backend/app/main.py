@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import portfolio as portfolio_service
+from . import price_history
 from .config import load_settings
 from .db import connect, init_db
 from .errors import AppError
@@ -24,6 +25,7 @@ logger = logging.getLogger("finally")
 
 SNAPSHOT_INTERVAL_SECONDS = 30
 PRUNE_INTERVAL_SECONDS = 3600
+SAMPLE_INTERVAL_SECONDS = 60
 
 
 def _load_tracked(db_path: Path) -> set[str]:
@@ -34,6 +36,24 @@ def _load_tracked(db_path: Path) -> set[str]:
     finally:
         conn.close()
     return watch | held
+
+
+async def _sample_loop(app: FastAPI) -> None:
+    """Write one price per tracked ticker every minute; prune samples older than 24h hourly."""
+    st = app.state
+    minutes_since_prune = 0
+    while True:
+        await asyncio.sleep(SAMPLE_INTERVAL_SECONDS)
+        try:
+            await asyncio.to_thread(
+                price_history.record_minute_samples, st.db_path, st.price_cache, set(st.tracked)
+            )
+            minutes_since_prune += 1
+            if minutes_since_prune >= 60:
+                minutes_since_prune = 0
+                await asyncio.to_thread(price_history.prune_price_samples, st.db_path)
+        except Exception:
+            logger.exception("Price sample task failed; will retry")
 
 
 async def _snapshot_loop(app: FastAPI) -> None:
@@ -73,14 +93,16 @@ async def lifespan(app: FastAPI):
 
     await asyncio.to_thread(portfolio_service.record_snapshot, settings.db_path, cache)
     snapshot_task = asyncio.create_task(_snapshot_loop(app))
+    sample_task = asyncio.create_task(_sample_loop(app))
     logger.info("FinAlly started. DB at %s", settings.db_path)
 
     try:
         yield
     finally:
-        snapshot_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await snapshot_task
+        for task in (snapshot_task, sample_task):
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
         await source.stop()
 
 

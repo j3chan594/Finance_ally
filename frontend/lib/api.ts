@@ -2,6 +2,7 @@ import type {
   ChatMessage,
   ChatResponse,
   Portfolio,
+  PriceSample,
   Snapshot,
   TradeResult,
   WatchlistItem,
@@ -56,6 +57,10 @@ export const api = {
       method: 'DELETE',
     }),
   getChatHistory: () => request<{ messages: ChatMessage[] }>('/api/chat/history'),
+  getPriceHistory: (ticker: string) =>
+    request<{ ticker: string; samples: PriceSample[] }>(
+      `/api/prices/history?ticker=${encodeURIComponent(ticker)}`,
+    ),
   sendChat: (message: string) =>
     request<ChatResponse>('/api/chat', {
       method: 'POST',

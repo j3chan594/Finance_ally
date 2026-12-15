@@ -84,3 +84,9 @@ export interface ChatResponse {
 }
 
 export type ConnectionStatus = 'connected' | 'reconnecting' | 'disconnected';
+
+/** One stored minute sample from GET /api/prices/history. */
+export interface PriceSample {
+  time: string; // ISO minute, e.g. 2026-12-15T22:26:00Z
+  price: number;
+}

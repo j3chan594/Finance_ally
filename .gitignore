@@ -218,3 +218,6 @@ test/playwright-report/
 
 # Frontend source folder (the Python template ignores every lib/ directory)
 !frontend/lib/
+
+# TypeScript incremental build cache
+*.tsbuildinfo

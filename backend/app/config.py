@@ -21,6 +21,7 @@ SCHEMA_DIR = BACKEND_DIR / "schema"
 @dataclass(frozen=True)
 class Settings:
     openrouter_api_key: str
+    twelvedata_api_key: str
     llm_mock: bool
     db_path: Path
     static_dir: Path
@@ -33,6 +34,7 @@ def load_settings() -> Settings:
     static_default = PROJECT_ROOT / "frontend" / "out"
     return Settings(
         openrouter_api_key=os.environ.get("OPENROUTER_API_KEY", "").strip(),
+        twelvedata_api_key=os.environ.get("TWELVEDATA_API_KEY", "").strip(),
         llm_mock=os.environ.get("LLM_MOCK", "false").strip().lower() == "true",
         db_path=Path(os.environ.get("DB_PATH", str(db_default))),
         static_dir=Path(os.environ.get("STATIC_DIR", str(static_default))),

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import portfolio as portfolio_service
-from . import price_history
+from . import price_backfill, price_history
 from .config import load_settings
 from .db import connect, init_db
 from .errors import AppError
@@ -94,12 +94,18 @@ async def lifespan(app: FastAPI):
     await asyncio.to_thread(portfolio_service.record_snapshot, settings.db_path, cache)
     snapshot_task = asyncio.create_task(_snapshot_loop(app))
     sample_task = asyncio.create_task(_sample_loop(app))
+    backfill_task = None
+    if settings.twelvedata_api_key:
+        backfill_task = asyncio.create_task(
+            price_backfill.backfill_history(settings.db_path, settings.twelvedata_api_key, set(tracked))
+        )
     logger.info("FinAlly started. DB at %s", settings.db_path)
 
     try:
         yield
     finally:
-        for task in (snapshot_task, sample_task):
+        tasks = [snapshot_task, sample_task] + ([backfill_task] if backfill_task else [])
+        for task in tasks:
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task

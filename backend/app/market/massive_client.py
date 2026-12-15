@@ -18,6 +18,7 @@ from massive import RESTClient
 
 from .cache import PriceCache
 from .interface import MarketDataSource
+from .limiter import CallLimiter
 from .simulator import GBMSimulator
 
 logger = logging.getLogger(__name__)
@@ -25,24 +26,6 @@ logger = logging.getLogger(__name__)
 MIN_CALL_INTERVAL_SECONDS = 12.5  # 5 calls per minute
 TICK_INTERVAL_SECONDS = 0.5
 IDLE_SECONDS = 5.0
-
-
-class CallLimiter:
-    """Spaces calls at least `min_interval` seconds apart, across all callers."""
-
-    def __init__(self, min_interval: float) -> None:
-        self._min = min_interval
-        self._lock = asyncio.Lock()
-        self._last: float | None = None
-
-    async def wait(self) -> None:
-        async with self._lock:
-            loop = asyncio.get_running_loop()
-            if self._last is not None:
-                delay = self._min - (loop.time() - self._last)
-                if delay > 0:
-                    await asyncio.sleep(delay)
-            self._last = loop.time()
 
 
 def _normalize(ticker: str) -> str:

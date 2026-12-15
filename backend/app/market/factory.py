@@ -6,6 +6,7 @@ import logging
 import os
 
 from .cache import PriceCache
+from .finnhub_client import FinnhubDataSource
 from .interface import MarketDataSource
 from .massive_client import MassiveDataSource
 from .simulator import SimulatorDataSource
@@ -16,11 +17,18 @@ logger = logging.getLogger(__name__)
 def create_market_data_source(price_cache: PriceCache) -> MarketDataSource:
     """Create the appropriate market data source based on environment variables.
 
-    - MASSIVE_API_KEY set and non-empty → MassiveDataSource (real market data)
+    - FINNHUB_API_KEY set and non-empty → FinnhubDataSource (live quotes)
+    - Otherwise MASSIVE_API_KEY set and non-empty → MassiveDataSource (previous closes
+      seeding the simulator)
     - Otherwise → SimulatorDataSource (GBM simulation)
 
     Returns an unstarted source. Caller must await source.start(tickers).
     """
+    finnhub_key = os.environ.get("FINNHUB_API_KEY", "").strip()
+    if finnhub_key:
+        logger.info("Market data source: Finnhub (live quotes)")
+        return FinnhubDataSource(api_key=finnhub_key, price_cache=price_cache)
+
     api_key = os.environ.get("MASSIVE_API_KEY", "").strip()
 
     if api_key:

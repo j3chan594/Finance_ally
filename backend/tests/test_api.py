@@ -99,16 +99,79 @@ def test_watchlist_add_duplicate_and_remove(client):
     assert missing.status_code == 404
 
 
-def test_chat_mock_executes_trade_and_stores_history(client):
+def test_chat_trade_is_pending_until_confirmed(client):
     reply = client.post("/api/chat", json={"message": "please buy 10 AAPL"}).json()
     assert reply["message"]
-    assert reply["trades"][0]["status"] == "executed"
-    assert reply["trades"][0]["ticker"] == "AAPL"
+    trade = reply["trades"][0]
+    assert trade["status"] == "pending"
+    assert trade["ticker"] == "AAPL"
+
+    # Nothing has been bought yet.
+    assert client.get("/api/portfolio").json()["positions"] == []
 
     history = client.get("/api/chat/history").json()["messages"]
     assert [m["role"] for m in history] == ["user", "assistant"]
+    assert history[1]["actions"]["trades"][0]["status"] == "pending"
+
+
+def test_confirm_executes_pending_trade_and_updates_history(client):
+    trade = client.post("/api/chat", json={"message": "please buy 10 AAPL"}).json()["trades"][0]
+
+    r = client.post(f"/api/chat/trades/{trade['id']}/confirm")
+    assert r.status_code == 200
+    assert r.json()["status"] == "executed"
+    assert r.json()["price"] > 0
+
+    portfolio = client.get("/api/portfolio").json()
+    assert portfolio["positions"][0]["ticker"] == "AAPL"
+    assert portfolio["positions"][0]["quantity"] == 10
+
+    history = client.get("/api/chat/history").json()["messages"]
     assert history[1]["actions"]["trades"][0]["status"] == "executed"
-    assert client.get("/api/portfolio").json()["positions"][0]["ticker"] == "AAPL"
+
+
+def test_confirm_twice_is_rejected(client):
+    trade = client.post("/api/chat", json={"message": "please buy 10 AAPL"}).json()["trades"][0]
+    assert client.post(f"/api/chat/trades/{trade['id']}/confirm").status_code == 200
+
+    r = client.post(f"/api/chat/trades/{trade['id']}/confirm")
+    assert r.status_code == 409
+    assert client.get("/api/portfolio").json()["positions"][0]["quantity"] == 10
+
+
+def test_confirm_failed_trade_reports_error_and_keeps_cash(client):
+    # Selling shares that are not held must fail the same validation as a manual trade.
+    trade = client.post("/api/chat", json={"message": "buy 10 AAPL"}).json()["trades"][0]
+    # Turn the stored proposal into a sell of shares the user does not hold.
+    import sqlite3
+
+    db_path = client.app.state.db_path
+    conn = sqlite3.connect(db_path)
+    conn.execute("UPDATE pending_trades SET side = 'sell' WHERE id = ?", (trade["id"],))
+    conn.commit()
+    conn.close()
+
+    r = client.post(f"/api/chat/trades/{trade['id']}/confirm").json()
+    assert r["status"] == "failed"
+    assert r["error"]
+    assert client.get("/api/portfolio").json()["cash_balance"] == 10000.0
+
+
+def test_reject_marks_trade_and_does_not_buy(client):
+    trade = client.post("/api/chat", json={"message": "please buy 10 AAPL"}).json()["trades"][0]
+
+    r = client.post(f"/api/chat/trades/{trade['id']}/reject").json()
+    assert r["status"] == "rejected"
+    assert client.get("/api/portfolio").json()["positions"] == []
+
+    history = client.get("/api/chat/history").json()["messages"]
+    assert history[1]["actions"]["trades"][0]["status"] == "rejected"
+    assert client.post(f"/api/chat/trades/{trade['id']}/confirm").status_code == 409
+
+
+def test_unknown_trade_id_is_404(client):
+    assert client.post("/api/chat/trades/no-such-id/confirm").status_code == 404
+    assert client.post("/api/chat/trades/no-such-id/reject").status_code == 404
 
 
 def test_chat_plain_message_has_no_actions(client):

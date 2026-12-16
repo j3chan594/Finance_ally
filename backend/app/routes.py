@@ -116,5 +116,16 @@ def get_chat_history(request: Request) -> dict[str, Any]:
     return {"messages": chat_service.load_chat_history(_state(request).db_path)}
 
 
+@router.post("/chat/trades/{trade_id}/confirm")
+def post_confirm_trade(trade_id: str, request: Request) -> dict[str, Any]:
+    st = _state(request)
+    return chat_service.confirm_pending_trade(st.db_path, st.price_cache, st.tracked, trade_id)
+
+
+@router.post("/chat/trades/{trade_id}/reject")
+def post_reject_trade(trade_id: str, request: Request) -> dict[str, Any]:
+    return chat_service.reject_pending_trade(_state(request).db_path, trade_id)
+
+
 def error_body(exc: AppError) -> dict[str, str]:
     return {"error": exc.code, "detail": exc.detail}

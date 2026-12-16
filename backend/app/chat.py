@@ -1,4 +1,8 @@
-"""Chat flow: build context, call the LLM, auto-execute actions, and persist the exchange."""
+"""Chat flow: build context, call the LLM, run watchlist changes, and queue proposed trades.
+
+Trades proposed by the LLM are not executed. Each one is stored as a pending trade until the
+user confirms or rejects it. Watchlist changes run automatically.
+"""
 
 from __future__ import annotations
 
@@ -48,6 +52,19 @@ def _load_history(conn: Any) -> list[dict[str, str]]:
     return [{"role": r["role"], "content": r["content"]} for r in reversed(rows)]
 
 
+def _trade_entry(trade_id: str, ticker: str, side: str, quantity: float, status: str,
+                 price: float | None = None, error: str | None = None) -> dict[str, Any]:
+    return {
+        "id": trade_id,
+        "ticker": ticker,
+        "side": side,
+        "quantity": quantity,
+        "status": status,
+        "price": price,
+        "error": error,
+    }
+
+
 async def handle_chat(
     settings: Settings,
     db_path: Any,
@@ -77,10 +94,10 @@ async def handle_chat(
         *history,
     ]
 
-    # 3. Call the LLM. Failure leaves the user message stored and executes nothing.
+    # 3. Call the LLM. Failure leaves the user message stored and changes nothing.
     reply: LLMResponse = await ask_llm(settings, messages, user_message)
 
-    # 4. Execute watchlist changes first (so a new ticker can be traded), then trades.
+    # 4. Watchlist changes run now, so the user can confirm a trade on a new ticker later.
     watchlist_results: list[dict[str, Any]] = []
     for change in reply.watchlist_changes:
         entry = {"ticker": change.ticker.upper(), "action": change.action}
@@ -95,43 +112,102 @@ async def handle_chat(
             entry.update(status="failed", error=exc.detail)
         watchlist_results.append(entry)
 
-    trade_results: list[dict[str, Any]] = []
-    for trade in reply.trades:
-        entry = {
-            "ticker": trade.ticker.upper(),
-            "side": trade.side,
-            "quantity": trade.quantity,
-        }
-        try:
-            result = execute_trade(
-                db_path, cache, tracked, trade.ticker, trade.side, trade.quantity
-            )
-            entry.update(status="executed", price=result["trade"]["price"], error=None)
-        except AppError as exc:
-            entry.update(status="failed", price=None, error=exc.detail)
-        trade_results.append(entry)
+    # 5. Trades become pending proposals. Nothing is bought or sold until the user confirms.
+    assistant_id = str(uuid.uuid4())
+    trade_entries = [
+        _trade_entry(str(uuid.uuid4()), t.ticker.upper(), t.side, t.quantity, "pending")
+        for t in reply.trades
+    ]
+    actions = {"trades": trade_entries, "watchlist_changes": watchlist_results}
 
-    actions = {"trades": trade_results, "watchlist_changes": watchlist_results}
-
-    # 5. Store the assistant message with its action results.
+    # 6. Store the assistant message and its pending trades.
+    now = utc_now()
     with write_lock, session(db_path) as conn:
         conn.execute(
             "INSERT INTO chat_messages (id, user_id, role, content, actions, created_at) "
             "VALUES (?, ?, 'assistant', ?, ?, ?)",
-            (
-                str(uuid.uuid4()),
-                DEFAULT_USER_ID,
-                reply.message,
-                json.dumps(actions),
-                utc_now(),
-            ),
+            (assistant_id, DEFAULT_USER_ID, reply.message, json.dumps(actions), now),
         )
+        for entry in trade_entries:
+            conn.execute(
+                "INSERT INTO pending_trades (id, user_id, chat_message_id, ticker, side, quantity, "
+                "status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+                (entry["id"], DEFAULT_USER_ID, assistant_id, entry["ticker"], entry["side"],
+                 entry["quantity"], now),
+            )
 
     return {
         "message": reply.message,
-        "trades": trade_results,
+        "trades": trade_entries,
         "watchlist_changes": watchlist_results,
     }
+
+
+def _claim_pending_trade(db_path: Any, trade_id: str, new_status: str) -> dict[str, Any]:
+    """Move a pending trade out of 'pending' so it can be acted on exactly once."""
+    with write_lock, session(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM pending_trades WHERE id = ? AND user_id = ?",
+            (trade_id, DEFAULT_USER_ID),
+        ).fetchone()
+        if row is None:
+            raise AppError(404, "not_found", "No such trade")
+        if row["status"] != "pending":
+            raise AppError(409, "already_resolved", f"Trade is already {row['status']}")
+        conn.execute("UPDATE pending_trades SET status = ? WHERE id = ?", (new_status, trade_id))
+    return dict(row)
+
+
+def _finish_pending_trade(db_path: Any, row: dict[str, Any], entry: dict[str, Any]) -> None:
+    """Record the final status and copy it into the chat message that proposed the trade."""
+    with write_lock, session(db_path) as conn:
+        conn.execute(
+            "UPDATE pending_trades SET status = ?, error = ? WHERE id = ?",
+            (entry["status"], entry["error"], entry["id"]),
+        )
+        msg = conn.execute(
+            "SELECT actions FROM chat_messages WHERE id = ?", (row["chat_message_id"],)
+        ).fetchone()
+        if msg and msg["actions"]:
+            actions = json.loads(msg["actions"])
+            actions["trades"] = [
+                entry if t.get("id") == entry["id"] else t for t in actions.get("trades", [])
+            ]
+            conn.execute(
+                "UPDATE chat_messages SET actions = ? WHERE id = ?",
+                (json.dumps(actions), row["chat_message_id"]),
+            )
+
+
+def confirm_pending_trade(
+    db_path: Any, cache: PriceCache, tracked: set[str], trade_id: str
+) -> dict[str, Any]:
+    """Execute a pending trade at the current price, with the same checks as a manual trade."""
+    row = _claim_pending_trade(db_path, trade_id, "processing")
+    try:
+        result = execute_trade(db_path, cache, tracked, row["ticker"], row["side"], row["quantity"])
+        entry = _trade_entry(
+            trade_id, row["ticker"], row["side"], row["quantity"], "executed",
+            price=result["trade"]["price"],
+        )
+    except AppError as exc:
+        entry = _trade_entry(
+            trade_id, row["ticker"], row["side"], row["quantity"], "failed", error=exc.detail
+        )
+    except Exception:
+        entry = _trade_entry(
+            trade_id, row["ticker"], row["side"], row["quantity"], "failed",
+            error="Unexpected error while executing the trade",
+        )
+    _finish_pending_trade(db_path, row, entry)
+    return entry
+
+
+def reject_pending_trade(db_path: Any, trade_id: str) -> dict[str, Any]:
+    row = _claim_pending_trade(db_path, trade_id, "rejected")
+    entry = _trade_entry(trade_id, row["ticker"], row["side"], row["quantity"], "rejected")
+    _finish_pending_trade(db_path, row, entry)
+    return entry
 
 
 def load_chat_history(db_path: Any) -> list[dict[str, Any]]:

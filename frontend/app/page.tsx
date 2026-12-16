@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
 import { livePositions, totalValue, type PriceMap } from '@/lib/portfolio';
-import type { ChatMessage, Portfolio, Snapshot, WatchlistItem } from '@/lib/types';
+import type { ChatMessage, Portfolio, Snapshot, TradeResult, WatchlistItem } from '@/lib/types';
 import { usePriceStream, type HistoryPoint } from '@/hooks/usePriceStream';
 import { Header } from '@/components/Header';
 import { Watchlist } from '@/components/Watchlist';
@@ -195,6 +195,39 @@ export default function Home() {
     [afterChange],
   );
 
+  // Confirm or reject a trade proposed in chat, then show the result on its message.
+  const resolveTrade = useCallback(
+    async (tradeId: string, action: 'confirm' | 'reject') => {
+      setChatError(null);
+      try {
+        const updated: TradeResult =
+          action === 'confirm' ? await api.confirmTrade(tradeId) : await api.rejectTrade(tradeId);
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.actions?.trades?.some((t) => t.id === updated.id)
+              ? {
+                  ...m,
+                  actions: {
+                    ...m.actions,
+                    trades: m.actions.trades?.map((t) => (t.id === updated.id ? updated : t)),
+                  },
+                }
+              : m,
+          ),
+        );
+      } catch (err) {
+        setChatError(errorText(err));
+        // Another request may have resolved the trade already; reload the stored chat.
+        api
+          .getChatHistory()
+          .then(({ messages: rows }) => setMessages(rows))
+          .catch(() => undefined);
+      }
+      await afterChange();
+    },
+    [afterChange],
+  );
+
   return (
     <div className="flex h-screen min-h-0 flex-col bg-terminal-bg text-terminal-text">
       <Header totalValue={total} cash={portfolio?.cash_balance ?? 0} status={stream.status} />
@@ -244,6 +277,8 @@ export default function Home() {
             loading={chatLoading}
             error={chatError}
             onSend={sendChat}
+            onConfirmTrade={(id) => void resolveTrade(id, 'confirm')}
+            onRejectTrade={(id) => void resolveTrade(id, 'reject')}
             collapsed={chatCollapsed}
             onToggle={() => setChatCollapsed((c) => !c)}
           />

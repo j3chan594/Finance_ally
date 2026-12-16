@@ -63,8 +63,15 @@ test('AI chat (mocked) executes a trade shown inline', async ({ page }) => {
   await page.getByLabel('Chat message').fill('Please buy 10 AAPL for me');
   await page.getByRole('button', { name: 'Send' }).click();
 
-  await expect(page.getByText('Buying 10 AAPL at market.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText('I suggest buying 10 AAPL at market.')).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(/BUY 10 AAPL awaiting your confirmation/)).toBeVisible();
+  // A pending trade must not move cash.
+  const cashBefore = (await page.getByTestId('cash-balance').textContent()) ?? '';
+  await expect(page.getByTestId('cash-balance')).toHaveText(cashBefore);
+
+  await page.getByRole('button', { name: 'Confirm' }).click();
   await expect(page.getByText(/BUY 10 AAPL @/)).toBeVisible();
+  await expect(page.getByTestId('cash-balance')).not.toHaveText(cashBefore);
   await expect(page.getByRole('cell', { name: 'AAPL' })).toBeVisible();
 });
 

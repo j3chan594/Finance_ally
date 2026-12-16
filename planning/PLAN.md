@@ -275,7 +275,9 @@ Realized P&L is not shown in v1. The trade log holds what is needed to add it la
 ### Chat
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/chat` | Send a message, receive complete JSON response (message + executed actions) |
+| POST | `/api/chat` | Send a message, receive complete JSON response (message + proposed trades and watchlist actions) |
+| POST | `/api/chat/trades/{id}/confirm` | Execute a pending chat trade at the current price |
+| POST | `/api/chat/trades/{id}/reject` | Discard a pending chat trade |
 | GET | `/api/chat/history` | Last 50 chat messages, for the panel on page load |
 
 ### System
@@ -340,8 +342,8 @@ When the user sends a chat message, the backend:
 Order of operations and failure handling:
 - The user message is stored before the LLM call.
 - If the LLM call fails, times out, or returns output that does not parse, the endpoint returns 502. Nothing is executed. The user message stays stored.
-- Otherwise, trades and watchlist changes run in order, then the assistant message and action results are stored and returned.
-- A failed trade does not trigger a second LLM call. Its `status` and `error` appear in the response, and the frontend shows them inline. The message text is the LLM's own and is not rewritten, so it can disagree with a failed action. The inline result is authoritative.
+- Otherwise, watchlist changes run in order, each trade is stored as a pending trade, and the assistant message and its actions are stored and returned.
+- Pending trades execute only when the user confirms them (`POST /api/chat/trades/{id}/confirm`) or is rejected (`POST /api/chat/trades/{id}/reject`). Confirming runs the same validation as a manual trade at the current price. A failed confirm sets the trade's `status` to `failed` and its `error`, and the frontend shows that inline. The inline result is authoritative.
 - If the provider rejects the JSON schema format, fall back to JSON mode and validate with Pydantic. A validation failure returns 502.
 
 ### Structured Output Schema
@@ -361,24 +363,24 @@ The LLM is instructed to respond with JSON matching this schema:
 ```
 
 - `message` (required): The conversational text shown to the user
-- `trades` (optional): Array of trades to auto-execute. Each trade goes through the same validation as manual trades (sufficient cash for buys, sufficient shares for sells)
+- `trades` (optional): Array of trades proposed to the user. Each one waits for confirmation and then goes through the same validation as manual trades (sufficient cash for buys, sufficient shares for sells)
 - `watchlist_changes` (optional): Array of watchlist modifications
 
-### Auto-Execution
+### Human Confirmation
 
-Trades specified by the LLM execute automatically — no confirmation dialog. This is a deliberate design choice:
-- It's a simulated environment with fake money, so the stakes are zero
-- It creates an impressive, fluid demo experience
-- It demonstrates agentic AI capabilities — the core theme of the course
+Trades specified by the LLM are proposals. Each one appears in the chat with Confirm and Reject buttons, and nothing is bought or sold until the user clicks Confirm. Watchlist changes still run automatically.
+- The user stays in control of every trade, even with fake money
+- A confirmed trade fills at the current market price, using the same checks as a manual trade
+- A failed confirm (e.g., insufficient cash) shows its error inline on the trade; the trade is not retried
 
-If a trade fails validation (e.g., insufficient cash), the error is included in the chat response so the LLM can inform the user.
+The LLM is told that trades are proposals, so its wording says "I suggest buying" rather than "Bought".
 
 ### System Prompt Guidance
 
 The LLM should be prompted as "FinAlly, an AI trading assistant" with instructions to:
 - Analyze portfolio composition, risk concentration, and P&L
 - Suggest trades with reasoning
-- Execute trades when the user asks or agrees
+- Propose trades when the user asks or agrees (the user confirms each one)
 - Manage the watchlist proactively
 - Be concise and data-driven in responses
 - Always respond with valid structured JSON

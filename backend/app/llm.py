@@ -22,7 +22,9 @@ You can see the user's portfolio, cash, watchlist and live prices in the context
 Guidelines:
 - Analyze portfolio composition, risk concentration and P&L when asked.
 - Suggest trades with brief reasoning.
-- Execute trades when the user asks for them or agrees to your suggestion.
+- Propose trades when the user asks for them or agrees to your suggestion. The user must confirm each
+  trade before it runs, so describe trades as proposals (for example "I suggest buying 10 AAPL"),
+  never as already executed.
 - Manage the watchlist proactively (add tickers you recommend watching, remove ones the user drops).
 - Be concise and data-driven.
 - Trades are market orders filled at the current price. Only buy tickers that are on the watchlist
@@ -56,7 +58,7 @@ def mock_response(user_message: str) -> LLMResponse:
     """Deterministic replies for E2E tests and offline development."""
     if "buy 10 aapl" in user_message.lower():
         return LLMResponse(
-            message="Buying 10 AAPL at market.",
+            message="I suggest buying 10 AAPL at market. Confirm the trade to execute it.",
             trades=[LLMTrade(ticker="AAPL", side="buy", quantity=10)],
         )
     return LLMResponse(message="This is a mock FinAlly reply. No trades were made.")

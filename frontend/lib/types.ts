@@ -52,7 +52,9 @@ export interface TradeResult {
   ticker: string;
   side: 'buy' | 'sell';
   quantity: number;
-  status: 'executed' | 'failed';
+  /** Set for chat-proposed trades; used to confirm or reject them. */
+  id?: string;
+  status: 'pending' | 'processing' | 'executed' | 'failed' | 'rejected';
   price: number | null;
   error: string | null;
 }

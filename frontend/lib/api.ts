@@ -66,4 +66,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ message }),
     }),
+  confirmTrade: (tradeId: string) =>
+    request<TradeResult>(`/api/chat/trades/${encodeURIComponent(tradeId)}/confirm`, {
+      method: 'POST',
+    }),
+  rejectTrade: (tradeId: string) =>
+    request<TradeResult>(`/api/chat/trades/${encodeURIComponent(tradeId)}/reject`, {
+      method: 'POST',
+    }),
 };

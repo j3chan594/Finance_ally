@@ -221,3 +221,6 @@ test/playwright-report/
 
 # TypeScript incremental build cache
 *.tsbuildinfo
+
+# Saved conversation transcript
+temp.txt

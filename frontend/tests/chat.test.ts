@@ -14,6 +14,18 @@ describe('chat action labels', () => {
     ).toBe('SELL 5 AAPL failed');
   });
 
+  it('describes a proposed trade as awaiting confirmation', () => {
+    expect(
+      describeTrade({ id: 't1', ticker: 'AAPL', side: 'buy', quantity: 10, status: 'pending', price: null, error: null }),
+    ).toBe('BUY 10 AAPL awaiting your confirmation');
+  });
+
+  it('describes a rejected trade', () => {
+    expect(
+      describeTrade({ id: 't1', ticker: 'AAPL', side: 'buy', quantity: 10, status: 'rejected', price: null, error: null }),
+    ).toBe('BUY 10 AAPL rejected');
+  });
+
   it('describes watchlist changes', () => {
     expect(describeWatch({ ticker: 'PYPL', action: 'add', status: 'executed', error: null })).toBe(
       'Added PYPL to watchlist',

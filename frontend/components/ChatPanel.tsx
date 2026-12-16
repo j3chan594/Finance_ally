@@ -8,11 +8,22 @@ interface ChatPanelProps {
   loading: boolean;
   error: string | null;
   onSend: (text: string) => Promise<void>;
+  onConfirmTrade: (tradeId: string) => void;
+  onRejectTrade: (tradeId: string) => void;
   collapsed: boolean;
   onToggle: () => void;
 }
 
-export function ChatPanel({ messages, loading, error, onSend, collapsed, onToggle }: ChatPanelProps) {
+export function ChatPanel({
+  messages,
+  loading,
+  error,
+  onSend,
+  onConfirmTrade,
+  onRejectTrade,
+  collapsed,
+  onToggle,
+}: ChatPanelProps) {
   const [draft, setDraft] = useState('');
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -62,7 +73,7 @@ export function ChatPanel({ messages, loading, error, onSend, collapsed, onToggl
           </p>
         )}
         {messages.map((m) => (
-          <ChatBubble key={m.id} message={m} />
+          <ChatBubble key={m.id} message={m} onConfirmTrade={onConfirmTrade} onRejectTrade={onRejectTrade} />
         ))}
         {loading && (
           <div className="flex items-center gap-2 text-xs text-terminal-muted" data-testid="chat-loading">
@@ -97,7 +108,13 @@ export function ChatPanel({ messages, loading, error, onSend, collapsed, onToggl
   );
 }
 
-function ChatBubble({ message }: { message: ChatMessage }) {
+interface ChatBubbleProps {
+  message: ChatMessage;
+  onConfirmTrade: (tradeId: string) => void;
+  onRejectTrade: (tradeId: string) => void;
+}
+
+function ChatBubble({ message, onConfirmTrade, onRejectTrade }: ChatBubbleProps) {
   const isUser = message.role === 'user';
   const trades = message.actions?.trades ?? [];
   const watch = message.actions?.watchlist_changes ?? [];
@@ -111,20 +128,70 @@ function ChatBubble({ message }: { message: ChatMessage }) {
         {message.content}
       </div>
       {trades.map((t, i) => (
-        <ActionLine key={`t${i}`} label={describeTrade(t)} ok={t.status === 'executed'} error={t.error} />
+        <TradeLine
+          key={t.id ?? `t${i}`}
+          trade={t}
+          onConfirm={onConfirmTrade}
+          onReject={onRejectTrade}
+        />
       ))}
       {watch.map((w, i) => (
-        <ActionLine key={`w${i}`} label={describeWatch(w)} ok={w.status === 'executed'} error={w.error} />
+        <ActionLine key={`w${i}`} label={describeWatch(w)} tone={w.status === 'executed' ? 'up' : 'down'} error={w.error} />
       ))}
     </div>
   );
 }
 
-function ActionLine({ label, ok, error }: { label: string; ok: boolean; error: string | null }) {
+function TradeLine({
+  trade,
+  onConfirm,
+  onReject,
+}: {
+  trade: TradeResult;
+  onConfirm: (tradeId: string) => void;
+  onReject: (tradeId: string) => void;
+}) {
+  const tone = toneFor(trade.status);
+  const isPending = trade.status === 'pending' && !!trade.id;
   return (
-    <div className={`mt-1 font-mono text-xs ${ok ? 'text-terminal-up' : 'text-terminal-down'}`}>
+    <div className="mt-1">
+      <ActionLine label={describeTrade(trade)} tone={tone} error={trade.error} />
+      {isPending && trade.id && (
+        <div className="mt-1 flex gap-2">
+          <button
+            type="button"
+            onClick={() => onConfirm(trade.id as string)}
+            className="rounded border border-terminal-up px-2 py-0.5 text-xs font-semibold text-terminal-up hover:bg-terminal-up/10"
+          >
+            Confirm
+          </button>
+          <button
+            type="button"
+            onClick={() => onReject(trade.id as string)}
+            className="rounded border border-terminal-border px-2 py-0.5 text-xs text-terminal-muted hover:text-terminal-text"
+          >
+            Reject
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+type Tone = 'up' | 'down' | 'muted';
+
+function toneFor(status: TradeResult['status']): Tone {
+  if (status === 'executed') return 'up';
+  if (status === 'failed') return 'down';
+  return 'muted';
+}
+
+function ActionLine({ label, tone, error }: { label: string; tone: Tone; error: string | null }) {
+  const color = tone === 'up' ? 'text-terminal-up' : tone === 'down' ? 'text-terminal-down' : 'text-terminal-muted';
+  return (
+    <div className={`mt-1 font-mono text-xs ${color}`}>
       {label}
-      {!ok && error ? `: ${error}` : ''}
+      {tone === 'down' && error ? `: ${error}` : ''}
     </div>
   );
 }
@@ -135,6 +202,9 @@ export function describeTrade(t: TradeResult): string {
   if (t.status === 'executed' && t.price) {
     return `${verb} ${qty} ${t.ticker} @ $${t.price.toFixed(2)}`;
   }
+  if (t.status === 'pending') return `${verb} ${qty} ${t.ticker} awaiting your confirmation`;
+  if (t.status === 'processing') return `${verb} ${qty} ${t.ticker} executing...`;
+  if (t.status === 'rejected') return `${verb} ${qty} ${t.ticker} rejected`;
   return `${verb} ${qty} ${t.ticker} failed`;
 }
 

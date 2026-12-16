@@ -61,3 +61,16 @@ CREATE TABLE IF NOT EXISTS price_samples (
     price   REAL NOT NULL,
     PRIMARY KEY (user_id, ticker, minute)
 );
+
+-- Trades proposed by the chat assistant. Each one waits for the user to confirm or reject it.
+CREATE TABLE IF NOT EXISTS pending_trades (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL DEFAULT 'default',
+    chat_message_id TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    side TEXT NOT NULL,
+    quantity REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',  -- pending, executed, failed, rejected
+    error TEXT,
+    created_at TEXT NOT NULL
+);
